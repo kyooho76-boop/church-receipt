@@ -1,0 +1,27 @@
+{
+  "target": {
+    "baseUrl": "https://samilchurch.dimode.co.kr/WebDouble/Slip/TeamOutSlip_SIGN_B.aspx",
+    "loginUrl": "https://samilchurch.dimode.co.kr/WebDouble/Default.aspx",
+    "teamCode": "101010700",
+    "gubun": "5",
+    "page": "1"
+  },
+  "selectors": {
+    "budgetSelect": "#ctl00_cph1_ctl00_ddlCoCode",
+    "amountInput": "#ctl00_cph1_ctl00_txtMoney",
+    "noteInput": "#ctl00_cph1_ctl00_txtEtc",
+    "fileInput": "#ctl00_cph1_ctl00_fuRImage",
+    "submitButton": "#ctl00_cph1_ctl00_btnSemiSave",
+    "rowDeleteButtons": "[id*=\"lvMain_ctrl\"][id*=\"_btnDelList\"]"
+  },
+  "profileDir": "chrome-profile",
+  "receiptsDir": "영수증",
+  "uploadFallbackPort": 18765,
+  "typeDelayMs": 35,
+  "postSubmitWaitMs": 2500,
+  "rowCountTimeoutMs": 12000,
+  "update": {
+    "repo": "kyooho76-boop/church-receipt",
+    "branch": "main"
+  }
+}

@@ -1,0 +1,12 @@
+.DS_Store
+*.update-tmp
+**/node_modules/
+**/chrome-profile/
+**/logs/*
+!**/logs/.gitkeep
+**/manifests/*
+!**/manifests/.gitkeep
+**/state/*
+!**/state/.gitkeep
+영수증/*
+!영수증/여기에_월별폴더_만들기.txt

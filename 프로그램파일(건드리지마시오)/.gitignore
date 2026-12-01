@@ -1,0 +1,10 @@
+node_modules/
+chrome-profile/
+logs/*
+manifests/*.generated.json
+state/*.json
+receipts/*
+!receipts/.gitkeep
+!logs/.gitkeep
+!manifests/.gitkeep
+!state/.gitkeep

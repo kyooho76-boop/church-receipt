@@ -1,0 +1,21 @@
+{
+  "name": "church-receipt-distributable",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "setup": "node scripts/init.mjs",
+    "login": "node scripts/setup-login.mjs",
+    "build:manifest": "node scripts/build-manifest.mjs",
+    "run": "node scripts/guided-run.mjs",
+    "run:direct": "node scripts/run.mjs",
+    "guided": "node scripts/guided-run.mjs",
+    "dry-run": "node scripts/run.mjs --dry-run",
+    "share:zip": "node scripts/prepare-share.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.58.2"
+  }
+}
