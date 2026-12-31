@@ -282,45 +282,6 @@ async function verifyLatestRowAmount(page, entry, rowCountAfter) {
   return latestRowAmount;
 }
 
-// 이어하기 전에 웹에 있는 행이 저장된 진행상태와 정확히 맞는지 확인합니다.
-// 멈춘 순간의 항목이 실제로는 등록됐을 수 있어, 한 행 더 많은 경우까지 인정합니다.
-async function reconcileResume(page, state) {
-  const savedIndex = state.nextIndex;
-  const rowCount = await getRowCount(page);
-
-  if (rowCount !== savedIndex && rowCount !== savedIndex + 1) {
-    throw new Error(
-      `이어서 할 수 없습니다. 웹의 행 개수(${rowCount})가 저장된 진행상태(${savedIndex}건)와 다릅니다. 중복 방지를 위해 아무것도 입력하지 않았습니다. 웹 화면을 확인한 뒤, 처음부터 하려면 다시 실행해서 n 을 눌러 주세요.`
-    );
-  }
-
-  for (let index = 0; index < rowCount; index += 1) {
-    const entry = manifest.entries[index];
-    const amount = await readRowAmount(page, index);
-    if (!entry || amount.digits !== normalizeDigits(entry.amount)) {
-      throw new Error(
-        `이어서 할 수 없습니다. 웹의 ${index + 1}번째 행 금액(${amount.text})이 영수증(${entry?.filename ?? "없음"})과 다릅니다. 중복 방지를 위해 아무것도 입력하지 않았습니다. 웹 화면을 확인한 뒤, 처음부터 하려면 다시 실행해서 n 을 눌러 주세요.`
-      );
-    }
-  }
-
-  if (rowCount === savedIndex + 1) {
-    const entry = manifest.entries[savedIndex];
-    console.log(`멈췄던 항목은 이미 등록되어 있어 건너뜁니다: ${entry.filename}`);
-    state.completed.push({
-      index: rowCount,
-      filename: entry.filename,
-      note: entry.note,
-      amount: entry.amount,
-      rowCountAfter: rowCount,
-      completedAt: new Date().toISOString()
-    });
-    state.nextIndex = rowCount;
-  }
-
-  console.log(`이미 등록된 ${rowCount}건의 금액을 확인했습니다. ${rowCount + 1}번째부터 이어서 합니다.`);
-}
-
 function isTargetPage(page) {
   return page.url().includes("TeamOutSlip_SIGN_B.aspx");
 }
@@ -781,10 +742,6 @@ try {
     runtimeState.notes = [...(runtimeState.notes ?? []), `resume-by-row-count: ${startIndex}`];
     runtimeState = markStateUpdated(runtimeState);
   } else {
-    if (resumeState && manualStartIndex === null) {
-      await reconcileResume(page, runtimeState);
-      runtimeState = markStateUpdated(runtimeState);
-    }
     startIndex = runtimeState.nextIndex ?? startIndex;
   }
 
