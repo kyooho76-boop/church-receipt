@@ -282,6 +282,45 @@ async function verifyLatestRowAmount(page, entry, rowCountAfter) {
   return latestRowAmount;
 }
 
+// 이어하기 전에 웹에 있는 행이 저장된 진행상태와 정확히 맞는지 확인합니다.
+// 멈춘 순간의 항목이 실제로는 등록됐을 수 있어, 한 행 더 많은 경우까지 인정합니다.
+async function reconcileResume(page, state) {
+  const savedIndex = state.nextIndex;
+  const rowCount = await getRowCount(page);
+
+  if (rowCount !== savedIndex && rowCount !== savedIndex + 1) {
+    throw new Error(
+      `이어서 할 수 없습니다. 웹의 행 개수(${rowCount})가 저장된 진행상태(${savedIndex}건)와 다릅니다. 중복 방지를 위해 아무것도 입력하지 않았습니다. 웹 화면을 확인한 뒤, 처음부터 하려면 다시 실행해서 n 을 눌러 주세요.`
+    );
+  }
+
+  for (let index = 0; index < rowCount; index += 1) {
+    const entry = manifest.entries[index];
+    const amount = await readRowAmount(page, index);
+    if (!entry || amount.digits !== normalizeDigits(entry.amount)) {
+      throw new Error(
+        `이어서 할 수 없습니다. 웹의 ${index + 1}번째 행 금액(${amount.text})이 영수증(${entry?.filename ?? "없음"})과 다릅니다. 중복 방지를 위해 아무것도 입력하지 않았습니다. 웹 화면을 확인한 뒤, 처음부터 하려면 다시 실행해서 n 을 눌러 주세요.`
+      );
+    }
+  }
+
+  if (rowCount === savedIndex + 1) {
+    const entry = manifest.entries[savedIndex];
+    console.log(`멈췄던 항목은 이미 등록되어 있어 건너뜁니다: ${entry.filename}`);
+    state.completed.push({
+      index: rowCount,
+      filename: entry.filename,
+      note: entry.note,
+      amount: entry.amount,
+      rowCountAfter: rowCount,
+      completedAt: new Date().toISOString()
+    });
+    state.nextIndex = rowCount;
+  }
+
+  console.log(`이미 등록된 ${rowCount}건의 금액을 확인했습니다. ${rowCount + 1}번째부터 이어서 합니다.`);
+}
+
 function isTargetPage(page) {
   return page.url().includes("TeamOutSlip_SIGN_B.aspx");
 }
@@ -560,21 +599,46 @@ async function uploadWithFallback(page, entry, fileServerRef) {
   }
 }
 
+const SLOW_SUBMIT_WAIT_MS = 120000;
+
 async function submitEntry(page) {
   page.__lastDialogMessage = null;
-  await page.locator(defaults.selectors.submitButton).click();
+  try {
+    await page.locator(defaults.selectors.submitButton).click();
+  } catch (error) {
+    if (error?.name !== "TimeoutError") {
+      throw error;
+    }
+    // 이미 눌렸을 수 있으므로 절대 다시 누르지 않고, 행이 늘어나는지만 더 기다립니다.
+    console.log("사이트 응답이 늦어 등록 결과를 최대 2분 더 기다립니다...");
+    return SLOW_SUBMIT_WAIT_MS;
+  }
   await page.waitForTimeout(defaults.postSubmitWaitMs);
+  return defaults.rowCountTimeoutMs;
 }
 
-async function waitForRowCountIncrease(page, beforeCount) {
+// 사이트가 멈춰 있으면 행 개수 조회도 끝나지 않으므로 제한 시간을 둡니다.
+async function getRowCountOrNull(page, timeoutMs) {
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+  });
+  try {
+    return await Promise.race([getRowCount(page).catch(() => null), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function waitForRowCountIncrease(page, beforeCount, timeoutMs) {
   const startedAt = Date.now();
 
-  while (Date.now() - startedAt < defaults.rowCountTimeoutMs) {
-    const currentCount = await getRowCount(page);
+  while (Date.now() - startedAt < timeoutMs) {
+    const currentCount = await getRowCountOrNull(page, 5000);
     if (currentCount === beforeCount + 1) {
       return currentCount;
     }
-    await page.waitForTimeout(400);
+    await new Promise((resolve) => setTimeout(resolve, 400));
   }
 
   // 사이트가 저장을 거절하면 보통 알림창으로 이유를 알려주므로 같이 남깁니다.
@@ -717,6 +781,10 @@ try {
     runtimeState.notes = [...(runtimeState.notes ?? []), `resume-by-row-count: ${startIndex}`];
     runtimeState = markStateUpdated(runtimeState);
   } else {
+    if (resumeState && manualStartIndex === null) {
+      await reconcileResume(page, runtimeState);
+      runtimeState = markStateUpdated(runtimeState);
+    }
     startIndex = runtimeState.nextIndex ?? startIndex;
   }
 
@@ -759,8 +827,8 @@ try {
       await setBudgetAndNote(page, entry, userBudget.budget);
       await uploadWithFallback(page, entry, fileServerRef);
       await typeAmount(page, entry);
-      await submitEntry(page);
-      const afterCount = await waitForRowCountIncrease(page, beforeCount);
+      const waitMs = await submitEntry(page);
+      const afterCount = await waitForRowCountIncrease(page, beforeCount, waitMs);
       const latestRowAmount = await verifyLatestRowAmount(page, entry, afterCount);
 
       runtimeState.nextIndex = index + 1;

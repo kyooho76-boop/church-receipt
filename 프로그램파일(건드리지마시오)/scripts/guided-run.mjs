@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { getProjectRoot, ensureDirectory, resolveVisibleReceiptsDir, loadDefaults } from "../src/project-config.mjs";
 import { checkForUpdate } from "../src/updater.mjs";
 import { askQuestion } from "../src/prompt.mjs";
+import { loadState } from "../src/state.mjs";
 
 function ensureBaseDirectories(projectRoot, receiptsDir) {
   ensureDirectory(receiptsDir);
@@ -110,6 +111,42 @@ function runNodeScript(scriptPath, args) {
   });
 }
 
+// 지난번에 중간에 멈춘 기록이 있고 앞부분 영수증이 그대로면, 이어서 할지 물어봅니다.
+async function chooseResumeArgs(projectRoot) {
+  const manifestsDir = path.join(projectRoot, "manifests");
+  const latest = fs
+    .readdirSync(manifestsDir)
+    .filter((name) => name.endsWith(".generated.json"))
+    .map((name) => path.join(manifestsDir, name))
+    .sort((left, right) => fs.statSync(right).mtimeMs - fs.statSync(left).mtimeMs)[0];
+  if (!latest) {
+    return [];
+  }
+
+  const manifest = JSON.parse(fs.readFileSync(latest, "utf8"));
+  const state = loadState(path.join(projectRoot, "state", `${manifest.name}.live.json`));
+  const doneCount = state?.nextIndex ?? 0;
+  if (doneCount <= 0 || doneCount >= manifest.entries.length) {
+    return [];
+  }
+
+  const sameReceipts =
+    state.completed.length === doneCount &&
+    state.completed.every((done, index) => {
+      const entry = manifest.entries[index];
+      return entry.filename.normalize("NFC") === done.filename.normalize("NFC") && entry.amount === done.amount;
+    });
+  if (!sameReceipts) {
+    console.log("지난번에 중간에 멈춘 기록이 있지만, 이미 등록한 영수증의 이름이나 순서가 바뀌어 이어서 할 수 없습니다.");
+    return [];
+  }
+
+  console.log("");
+  console.log(`지난번에 ${doneCount}/${manifest.entries.length}건까지 등록하고 멈췄습니다.`);
+  const answer = (await askQuestion("이어서 할까요? 그냥 Enter 면 이어서, n 이면 처음부터 합니다: ")).trim().toLowerCase();
+  return ["n", "no", "아니요"].includes(answer) ? [] : ["--resume"];
+}
+
 const projectRoot = getProjectRoot(import.meta.url);
 const receiptsDir = resolveVisibleReceiptsDir(projectRoot);
 const buildManifestScript = path.join(projectRoot, "scripts", "build-manifest.mjs");
@@ -148,9 +185,11 @@ try {
   process.exit(1);
 }
 
+const resumeArgs = await chooseResumeArgs(projectRoot);
+
 console.log("");
 console.log("이제 자동입력을 시작합니다.");
 console.log("로그인 창이 열리면 직접 로그인한 뒤, 새 기장 창을 그대로 두고 터미널에서 Enter 를 눌러주세요.");
 console.log("");
 
-await runNodeScript(runScript, []);
+await runNodeScript(runScript, resumeArgs);

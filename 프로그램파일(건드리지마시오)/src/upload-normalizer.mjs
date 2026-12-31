@@ -73,10 +73,73 @@ function inferMimeType(filename) {
   return "image/jpeg";
 }
 
+// Windows 기본 내장 기능(PowerShell + WPF)으로 변환한다. 투명 배경은 흰색으로 채운다.
+const WINDOWS_CONVERT_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+Add-Type -AssemblyName PresentationCore, WindowsBase
+$in = [IO.File]::OpenRead($env:RECEIPT_CONVERT_SOURCE)
+try {
+  $decoder = [Windows.Media.Imaging.BitmapDecoder]::Create($in, 'PreservePixelFormat', 'OnLoad')
+  $frame = $decoder.Frames[0]
+} finally { $in.Dispose() }
+$rect = New-Object Windows.Rect 0, 0, $frame.PixelWidth, $frame.PixelHeight
+$visual = New-Object Windows.Media.DrawingVisual
+$dc = $visual.RenderOpen()
+$dc.DrawRectangle([Windows.Media.Brushes]::White, $null, $rect)
+$dc.DrawImage($frame, $rect)
+$dc.Close()
+$bitmap = New-Object Windows.Media.Imaging.RenderTargetBitmap $frame.PixelWidth, $frame.PixelHeight, 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
+$bitmap.Render($visual)
+$encoder = New-Object Windows.Media.Imaging.JpegBitmapEncoder
+$encoder.QualityLevel = 92
+$encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+$out = [IO.File]::Create($env:RECEIPT_CONVERT_TARGET)
+try { $encoder.Save($out) } finally { $out.Dispose() }
+`;
+
+function convertWithWindows(sourcePath, targetPath) {
+  // 도중에 실패한 파일이 캐시로 남지 않도록 임시 파일에 쓴 뒤 이름을 바꾼다.
+  const temporaryPath = `${targetPath}.tmp`;
+  try {
+    execFileSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-STA",
+        "-EncodedCommand",
+        Buffer.from(WINDOWS_CONVERT_SCRIPT, "utf16le").toString("base64")
+      ],
+      {
+        stdio: "pipe",
+        windowsHide: true,
+        env: {
+          ...process.env,
+          RECEIPT_CONVERT_SOURCE: sourcePath,
+          RECEIPT_CONVERT_TARGET: temporaryPath
+        }
+      }
+    );
+    fs.renameSync(temporaryPath, targetPath);
+  } catch (error) {
+    fs.rmSync(temporaryPath, { force: true });
+    throw new Error(
+      `이미지를 JPG로 자동 변환하지 못했습니다: ${path.basename(sourcePath)}. 이 파일을 직접 JPG로 바꾼 뒤 다시 실행해 주세요.`,
+      { cause: error }
+    );
+  }
+}
+
 function convertToJpeg(sourcePath, targetPath) {
+  if (process.platform === "win32") {
+    convertWithWindows(sourcePath, targetPath);
+    return;
+  }
+
   if (process.platform !== "darwin") {
     throw new Error(
-      "실제 파일 형식이 JPEG가 아닌 이미지는 macOS에서만 자동 변환할 수 있습니다. 먼저 JPG/JPEG 파일로 바꿔 주세요."
+      "실제 파일 형식이 JPEG가 아닌 이미지는 Windows와 macOS에서만 자동 변환할 수 있습니다. 먼저 JPG/JPEG 파일로 바꿔 주세요."
     );
   }
 
